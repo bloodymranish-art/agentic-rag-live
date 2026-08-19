@@ -219,4 +219,4 @@ The agent will:
 ---
 
 ## Author
-Built by Harish (Anish Yadav) — [Codeforces](https://codeforces.com/profile/anishbabu) · [CodeChef](https://www.codechef.com/users/anishyadav08)
+Built by Anish Yadav — [Codeforces](https://codeforces.com/profile/anishbabu) · [CodeChef](https://www.codechef.com/users/anishyadav08)

@@ -1,0 +1,27 @@
+# Secrets — NEVER commit these
+.env
+credentials.json
+token.json
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+*.egg-info/
+
+# Generated / runtime data
+chroma_data/
+run_logs.jsonl
+consolidation_log.txt
+*.log
+
+# uv
+.python-version
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/settings.json

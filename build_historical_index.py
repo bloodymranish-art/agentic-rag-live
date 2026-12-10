@@ -39,6 +39,7 @@ def _upsert(collection, ids, docs, metadatas):
     """Embed with Gemini ourselves so indexing and querying use the same model."""
     if not ids:
         return
+    print(f"  Embedding {len(docs)} documents (free tier: ~100 per minute)...", flush=True)
     vectors = [v.tolist() for v in embed_documents(docs)]
     collection.upsert(ids=ids, documents=docs, embeddings=vectors, metadatas=metadatas)
 

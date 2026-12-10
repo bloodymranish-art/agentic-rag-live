@@ -27,6 +27,9 @@ def _bool(name: str, default: bool) -> bool:
 LLM_MODEL = os.getenv("LLM_MODEL", "gemini-3.5-flash-lite")
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "models/gemini-embedding-001")
 EMBEDDING_DIM = _int("EMBEDDING_DIM", 768)
+# Free tier: ~100 embedded texts/minute (each text in a batch counts).
+EMBED_BATCH_SIZE = _int("EMBED_BATCH_SIZE", 50)
+EMBED_MAX_RETRIES = _int("EMBED_MAX_RETRIES", 8)
 LLM_TIMEOUT_SECONDS = _int("LLM_TIMEOUT_SECONDS", 60)
 LLM_MAX_RETRIES = _int("LLM_MAX_RETRIES", 2)
 

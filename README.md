@@ -1,5 +1,9 @@
 # Agentic RAG over Live Memory and Data
 
+[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://agentic-rag-live.streamlit.app)
+
+**Live demo:** [agentic-rag-live.streamlit.app](https://agentic-rag-live.streamlit.app). It's password-protected because it reads a real Gmail inbox and Jira site, so ask the author for access. If nobody has used it for a while it's asleep: click the button to wake it and give it about a minute.
+
 A multi-node agentic RAG system that answers questions by reasoning over **live** data sources (Gmail, Jira, Notion) instead of a static document corpus — decomposing questions, gathering evidence across multiple tools, grading whether that evidence is actually sufficient, re-planning when it isn't, and persisting useful facts to memory across sessions.
 
 Built to explore what separates a genuinely *agentic* system from a basic retrieve-then-generate pipeline: planning, reflection, tool orchestration, and state that survives beyond a single conversation.

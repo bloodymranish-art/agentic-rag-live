@@ -1,0 +1,55 @@
+# Local:       docker compose up --build        -> http://localhost:8501
+# Production:  docker compose --profile prod up -d   (adds Caddy for HTTPS on 80/443)
+#
+# Secrets: put credentials.json + token.json in ./secrets/ and your keys in .env.
+
+services:
+  app:
+    image: ${APP_IMAGE:-agentic-rag-live:local}
+    build: .
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379
+    volumes:
+      - app_data:/app/data            # Chroma index + run logs survive restarts
+      - ./secrets:/app/secrets:ro     # Gmail OAuth files, read-only
+    ports:
+      - "127.0.0.1:8501:8501"         # localhost only; Caddy is the public entry point
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["prod"]
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}  # set DOMAIN in .env for production
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  app_data:
+  redis_data:
+  caddy_data:
+  caddy_config:

@@ -15,16 +15,12 @@ import os
 from datetime import datetime
 
 import chromadb
-from dotenv import load_dotenv
 from googleapiclient.discovery import build as gbuild
 from jira import JIRA
 
+import config
+from embeddings import embed_documents
 from gmail_auth import get_gmail_credentials
-
-load_dotenv()
-
-CHROMA_PATH = "./chroma_data"
-COLLECTION_NAME = "historical_data"
 
 GMAIL_LOOKBACK_DAYS = 180   # how far back to index emails
 JIRA_LOOKBACK_DAYS = 180    # how far back to index issues
@@ -33,8 +29,18 @@ JIRA_MAX = 200
 
 
 def get_collection():
-    client = chromadb.PersistentClient(path=CHROMA_PATH)
-    return client.get_or_create_collection(COLLECTION_NAME)
+    client = chromadb.PersistentClient(path=config.CHROMA_PATH)
+    return client.get_or_create_collection(
+        config.CHROMA_COLLECTION, metadata={"hnsw:space": "cosine"}
+    )
+
+
+def _upsert(collection, ids, docs, metadatas):
+    """Embed with Gemini ourselves so indexing and querying use the same model."""
+    if not ids:
+        return
+    vectors = [v.tolist() for v in embed_documents(docs)]
+    collection.upsert(ids=ids, documents=docs, embeddings=vectors, metadatas=metadatas)
 
 
 def index_gmail(collection):
@@ -72,8 +78,7 @@ def index_gmail(collection):
             "date": date,
         })
 
-    if ids:
-        collection.upsert(ids=ids, documents=docs, metadatas=metadatas)
+    _upsert(collection, ids, docs, metadatas)
     return len(ids)
 
 
@@ -109,8 +114,7 @@ def index_jira(collection):
             "updated": str(f.updated),
         })
 
-    if ids:
-        collection.upsert(ids=ids, documents=docs, metadatas=metadatas)
+    _upsert(collection, ids, docs, metadatas)
     return len(ids)
 
 

@@ -85,13 +85,16 @@ This project builds that pipeline end to end, against real Gmail and Jira data.
 | Layer | Choice | Why |
 |---|---|---|
 | Orchestration | **LangGraph** | Explicit state machine, not a black-box agent loop — needed real conditional routing for the grade → re-plan cycle |
-| LLM | **Google Gemini (`gemini-3.6-flash`)** via `langchain-google-genai` | Fast, strong tool-calling, generous free tier — swappable to Ollama for fully local/offline use |
+| LLM | **Google Gemini** (`gemini-3.5-flash-lite`, set via `LLM_MODEL`) via `langchain-google-genai` | Fast, strong tool-calling, generous free tier; structured outputs (Pydantic) for planning and grading |
 | Live data connectors | **MCP (Model Context Protocol)** via `fastmcp` | Standardized tool-serving layer; connectors are portable across any MCP-compatible agent |
-| Historical retrieval | **Chroma** | Local, zero-infra vector store for semantic search over archived emails/issues |
-| Memory | **Redis** + `sentence-transformers` embeddings | Tiered episodic → semantic memory with similarity-based dedup, not a naive "store everything" log |
+| Historical retrieval | **Chroma** + Gemini embeddings | Local, zero-infra vector store for semantic search over archived emails/issues |
+| Memory | **Redis** + Gemini embeddings (`gemini-embedding-001`) | Tiered episodic → semantic memory with similarity-based dedup, not a naive "store everything" log. API embeddings keep the Docker image free of PyTorch |
 | UI | **Streamlit** | Chat interface with an inspectable reasoning trail (sub-questions, evidence, round count) |
 | Observability | **LangSmith** + local JSONL logger | Cloud tracing for deep debugging, local log as an offline-safe backup |
-| Scheduling | **Windows Task Scheduler** | Nightly memory consolidation (episodic → semantic) runs unattended |
+| Guardrails | `guardrails.py` | Input validation, prompt-injection defense on all tool output, tool-call / time / result-size limits, JQL validation |
+| Evaluation | `evals/` + `pytest` | Offline unit tests of the graph with fake LLMs; live eval suite for retrieval recall, citations and faithfulness |
+| Deployment | **Docker Compose** + Caddy on **AWS EC2**, **GitHub Actions** CI/CD | Test → build → push to GHCR → deploy on every push to `main` |
+| Scheduling | Windows Task Scheduler (local) / cron (server) | Nightly memory consolidation (episodic → semantic) runs unattended |
 
 ---
 
@@ -121,12 +124,43 @@ This split matters: a question like "has this come up before" needs the historic
 
 ---
 
+## Guardrails
+
+The agent reads content written by other people (emails, tickets), so that content is treated as **untrusted**:
+
+- **Prompt-injection defense** — every tool result is wrapped in `<untrusted_data>` tags, the agent's system prompt forbids following instructions inside them, delimiter-spoofing is neutralised, and text that looks like an injection attempt (*"ignore previous instructions…"*) is flagged inline so the agent reports it instead of obeying it.
+- **Input validation** — empty, wordless or oversized questions are rejected before any tokens are spent.
+- **Cost & runaway limits** — a cap on tool calls per gather round, a per-round timeout and a whole-run timeout. When a limit is hit, the partial evidence is kept and the user sees a warning instead of an error.
+- **Clamped tool arguments** — the LLM can't request 10,000 results or a 50-year lookback; Jira project keys are validated before being spliced into JQL.
+- **Visible degradation** — if planning, grading or memory fails, the answer still arrives with a warning, instead of the loop silently skipping steps.
+
+The strongest guarantee is architectural: every tool is **read-only**, so even a successful injection can't send email or modify Jira.
+
+---
+
+## Testing & evaluation
+
+```bash
+uv run pytest -q                       # offline: graph logic + guardrails, no API keys needed
+cp evals/questions.example.jsonl evals/questions.jsonl   # fill in real IDs from your demo data
+uv run python evals/run_evals.py       # live: retrieval recall, citation recall, fact coverage, faithfulness, latency
+```
+
+The eval set includes multi-hop, unanswerable and prompt-injection cases.
+
+---
+
 ## Project structure
 
 ```
 agentic-rag-live/
 ├── agent.py                    # LangGraph graph: decompose → gather → grade → synthesize
-├── app.py                      # Streamlit UI
+├── app.py                      # Streamlit UI (optional password gate)
+├── config.py                   # All settings, read from environment / .env
+├── guardrails.py               # Input validation, injection defense, limits
+├── llm.py / embeddings.py      # Gemini chat model + embeddings
+├── evals/                      # Eval question set + runner
+├── tests/                      # pytest unit tests (offline)
 ├── gmail_mcp_server.py         # MCP server: Gmail tools
 ├── jira_mcp_server.py          # MCP server: Jira tools
 ├── gmail_auth.py                # One-time OAuth2 setup for Gmail
@@ -135,8 +169,11 @@ agentic-rag-live/
 ├── build_historical_index.py   # Builds the Chroma historical index
 ├── observability.py            # Local structured run logging
 ├── run_consolidation.bat       # Windows Task Scheduler entry point
-├── .env                        # Secrets (not committed)
-└── credentials.json            # Gmail OAuth client secret (not committed)
+├── Dockerfile / docker-compose.yml / Caddyfile   # Container + HTTPS setup
+├── .github/workflows/ci-cd.yml # Tests → image → deploy
+├── DEPLOY.md                   # Step-by-step AWS deployment guide
+├── .env.example                # Template for .env (secrets, not committed)
+└── secrets/                    # credentials.json + token.json for Docker (not committed)
 ```
 
 ---
@@ -144,7 +181,7 @@ agentic-rag-live/
 ## Setup
 
 ### Prerequisites
-- Python 3.11+
+- Python 3.13+
 - [uv](https://astral.sh/uv) package manager
 - Docker Desktop (for Redis)
 - A Google Cloud project with the Gmail API enabled (OAuth client)
@@ -154,30 +191,16 @@ agentic-rag-live/
 ### Install
 
 ```bash
-uv venv
-.venv\Scripts\Activate.ps1        # Windows
-uv add langgraph langchain-community langchain-google-genai langchain-mcp-adapters \
-       mcp fastmcp redis chromadb sentence-transformers fastapi uvicorn \
-       streamlit python-dotenv google-auth-oauthlib google-auth-httplib2 \
-       google-api-python-client jira langsmith
+uv sync              # installs exact versions from uv.lock
 ```
 
 ### Configure `.env`
 
-```
-GOOGLE_API_KEY=your_gemini_key
-REDIS_URL=redis://localhost:6379
-JIRA_URL=https://your-site.atlassian.net
-JIRA_EMAIL=your_email@example.com
-JIRA_API_TOKEN=your_jira_token
-LANGSMITH_TRACING=true
-LANGSMITH_API_KEY=your_langsmith_key
-LANGSMITH_PROJECT=agentic-rag-live
-```
+Copy `.env.example` to `.env` and fill in your keys. All tunables (model, limits, timeouts, paths) are documented there and read by `config.py`.
 
 ### Start Redis
 ```bash
-docker run -d -p 6379:6379 --name agentic-redis redis/redis-stack-server:latest
+docker run -d -p 6379:6379 --name agentic-redis redis:7-alpine
 ```
 
 ### One-time Gmail auth
@@ -189,11 +212,21 @@ uv run python gmail_auth.py
 ```bash
 uv run python build_historical_index.py
 ```
+> Upgrading from the old `sentence-transformers` version? Re-run this once: the index now uses Gemini embeddings (collection `historical_data_gemini`). Old Redis memories saved with the previous model are skipped automatically.
 
 ### Run
 ```bash
 uv run streamlit run app.py
 ```
+
+### Run with Docker
+```bash
+mkdir secrets && cp credentials.json token.json secrets/
+docker compose up --build        # → http://localhost:8501
+```
+
+### Deploy to AWS
+See **[DEPLOY.md](DEPLOY.md)**: EC2 + Docker Compose + Caddy (HTTPS), with automatic deploys from GitHub Actions.
 
 ---
 
@@ -213,8 +246,10 @@ The agent will:
 
 ## What's next
 - Notion connector (integration created, MCP server pending)
-- Basic eval suite for answer accuracy
-- Deploy target (currently local-only)
+- Fill the eval set with a demo dataset and publish baseline scores
+- Verify citations in answers against gathered evidence
+- Redis vector index (RediSearch) instead of scanning all memories
+- ECR + OIDC + Secrets Manager for a more production-grade AWS setup
 
 ---
 

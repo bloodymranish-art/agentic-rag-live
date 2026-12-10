@@ -9,10 +9,12 @@ a browser dashboard.
 """
 import json
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
-LOG_PATH = Path("run_logs.jsonl")
+import config
+
+LOG_PATH = Path(config.RUN_LOG_PATH)
 
 
 class RunLogger:
@@ -22,12 +24,13 @@ class RunLogger:
     def __init__(self, question: str):
         self.question = question
         self.started_at = time.time()
+        self.started_at_iso = datetime.now(timezone.utc).isoformat()
         self.node_events = []
 
     def log_node(self, node_name: str, state_snapshot: dict):
         self.node_events.append({
             "node": node_name,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "elapsed_seconds": round(time.time() - self.started_at, 2),
             # Keep snapshots compact — truncate long fields
             "snapshot": {
@@ -37,14 +40,16 @@ class RunLogger:
             },
         })
 
-    def finish(self, final_answer: str):
+    def finish(self, final_answer: str, **extra):
         record = {
             "question": self.question,
-            "started_at": datetime.utcnow().isoformat(),
+            "started_at": self.started_at_iso,
             "total_seconds": round(time.time() - self.started_at, 2),
             "node_events": self.node_events,
             "final_answer": final_answer[:500],
+            **extra,
         }
+        LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
         with open(LOG_PATH, "a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")
         return record

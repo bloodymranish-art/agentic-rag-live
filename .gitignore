@@ -25,3 +25,9 @@ Thumbs.db
 
 # IDE
 .vscode/settings.json
+# Docker / deployment secrets
+secrets/
+
+# Eval outputs
+evals/results/
+.pytest_cache/

@@ -1,0 +1,28 @@
+# Secrets — never bake into the image (mounted at runtime instead)
+.env
+.env.*
+!.env.example
+credentials.json
+Credentials.json
+token.json
+secrets/
+
+# Local runtime data
+chroma_data/
+run_logs.jsonl
+consolidation_log.txt
+*.log
+evals/results/
+
+# Dev / VCS
+.git/
+.github/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.vscode/
+.idea/
+screenshots/
+*.png
+*.bat

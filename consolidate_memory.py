@@ -4,14 +4,11 @@ to distill recent episodic memories into durable semantic facts.
 
 Usage: python consolidate_memory.py
 """
-from dotenv import load_dotenv
-from langchain_google_genai import ChatGoogleGenerativeAI
 import memory as mem
-
-load_dotenv()
+from llm import get_llm
 
 def main():
-    llm = ChatGoogleGenerativeAI(model="gemini-3.6-flash", temperature=0)
+    llm = get_llm()
 
     print("Stats before consolidation:", mem.get_stats())
 

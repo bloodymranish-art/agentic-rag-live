@@ -1,32 +1,36 @@
 """
 MCP server exposing Gmail as tools for the agent.
 Run with: python gmail_mcp_server.py
+
+All output is wrapped as untrusted data (see guardrails.py) because email
+content is written by third parties and may contain prompt-injection attempts.
 """
 import base64
-from datetime import datetime
+
 from fastmcp import FastMCP
 from googleapiclient.discovery import build
-from gmail_auth import get_gmail_credentials
+
+from gmail_auth import GmailAuthError, get_gmail_credentials
+from guardrails import clamp_days, clamp_results, wrap_untrusted
 
 mcp = FastMCP("gmail")
 
+MAX_BODY_CHARS = 8000  # long newsletters can blow up the context window
+
 
 def _get_service():
-    creds = get_gmail_credentials()
+    # Never open a browser from inside an agent run: fail fast with a clear message.
+    creds = get_gmail_credentials(allow_browser=False)
     return build("gmail", "v1", credentials=creds)
 
 
-@mcp.tool()
-def search_emails(query: str, max_results: int = 10) -> str:
-    """
-    Search Gmail using Gmail's search syntax.
-    Examples of query: "from:boss@company.com", "subject:project update",
-    "after:2026/08/01", "is:unread".
-    Returns a summary list of matching emails (id, subject, sender, date, snippet).
-    """
-    service = _get_service()
+def _search(query: str, max_results: int) -> str:
+    try:
+        service = _get_service()
+    except GmailAuthError as e:
+        return f"Gmail is unavailable: {e}"
     results = service.users().messages().list(
-        userId="me", q=query, maxResults=max_results
+        userId="me", q=query, maxResults=clamp_results(max_results)
     ).execute()
     messages = results.get("messages", [])
 
@@ -53,12 +57,26 @@ def search_emails(query: str, max_results: int = 10) -> str:
 
 
 @mcp.tool()
+def search_emails(query: str, max_results: int = 10) -> str:
+    """
+    Search Gmail using Gmail's search syntax.
+    Examples of query: "from:boss@company.com", "subject:project update",
+    "after:2026/08/01", "is:unread".
+    Returns a summary list of matching emails (id, subject, sender, date, snippet).
+    """
+    return wrap_untrusted("gmail", _search(query, max_results))
+
+
+@mcp.tool()
 def get_email_body(email_id: str) -> str:
     """
     Fetch the full plain-text body of a specific email by its ID.
     Use search_emails first to find the ID.
     """
-    service = _get_service()
+    try:
+        service = _get_service()
+    except GmailAuthError as e:
+        return f"Gmail is unavailable: {e}"
     msg = service.users().messages().get(
         userId="me", id=email_id, format="full"
     ).execute()
@@ -75,7 +93,11 @@ def get_email_body(email_id: str) -> str:
         return ""
 
     body = extract_text(msg["payload"])
-    return body if body else "(No plain-text body found — email may be HTML-only.)"
+    if not body:
+        return "(No plain-text body found — email may be HTML-only.)"
+    if len(body) > MAX_BODY_CHARS:
+        body = body[:MAX_BODY_CHARS] + "\n...[truncated]"
+    return wrap_untrusted(f"gmail:{email_id}", body)
 
 
 @mcp.tool()
@@ -83,8 +105,8 @@ def get_recent_emails(days: int = 7, max_results: int = 15) -> str:
     """
     Get emails from the last N days. Useful for 'what changed recently' type queries.
     """
-    query = f"newer_than:{days}d"
-    return search_emails(query=query, max_results=max_results)
+    query = f"newer_than:{clamp_days(days)}d"
+    return wrap_untrusted("gmail", _search(query, max_results))
 
 
 if __name__ == "__main__":

@@ -10,8 +10,8 @@ and copy the token.json you created locally into the container's secrets
 folder (see DEPLOY.md).
 
 If login keeps "expiring" after about a week: your OAuth app is in Testing
-mode, where Google expires refresh tokens after 7 days. Publish it to
-"In production" in Google Cloud Console (see DEPLOY.md).
+mode, where Google expires refresh tokens after 7 days. Just re-run this
+script (see DEPLOY.md, step 0, for why publishing isn't a quick fix).
 """
 import os
 

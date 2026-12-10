@@ -14,16 +14,22 @@ something you can explain in an interview.
 
 ---
 
-## 0. Gmail login that doesn't expire every week
+## 0. Gmail login expires every 7 days (Testing mode)
 
-If your Google OAuth app is in **Testing** mode, Google expires its refresh tokens
-after **7 days** (you'll see `invalid_grant`). Fine on a laptop, broken on a server.
+While the Google OAuth app is in **Testing** mode, Google expires its refresh
+tokens after **7 days**. The agent then reports *"Gmail login needed"* (`invalid_grant`).
 
-1. Google Cloud Console → **Google Auth Platform → Audience** (older UI: *APIs & Services → OAuth consent screen*)
-2. Publishing status: **Testing → Publish app → In production**
-3. Re-run `uv run python gmail_auth.py` to get a new long-lived `token.json`.
-   Google will show *"Google hasn't verified this app"*. That's expected for a
-   personal project: click **Advanced → Go to (app name)**.
+**Fix:** re-run `uv run python gmail_auth.py` on your laptop and approve in the
+browser. Google shows *"Google hasn't verified this app"*, which is expected for
+your own app, so click **Continue**. Then copy the new `token.json` to `secrets/`
+(and to the server, see the table in step 6). Do this before demos.
+
+**Why not publish the app?** Setting it to *In production* removes the 7-day
+limit, but Google only enables **Publish app** once the Branding page has a
+real, public **home page, privacy policy and terms of service**. That check runs
+on Google's side, and placeholder links don't pass it. For a personal or
+portfolio project, staying in Testing is the pragmatic choice. Publish once you
+have those pages, for example on a GitHub Pages site.
 
 ## 1. Run it in Docker locally first
 
@@ -124,7 +130,7 @@ On the server: `crontab -e` and add:
 | Logs | `docker compose logs -f app` |
 | Restart | `docker compose --profile prod restart app` |
 | Status / health | `docker compose ps` |
-| Gmail token expired/revoked (`invalid_grant`) | publish the OAuth app (step 0), re-run `gmail_auth.py` on your laptop, `scp` the new `token.json` into `secrets/`, then `docker compose restart app` |
+| Gmail token expired (`invalid_grant`, every 7 days in Testing mode) | re-run `gmail_auth.py` on your laptop (step 0), `scp` the new `token.json` into `secrets/`, then `docker compose restart app` |
 | Stop paying | stop (or terminate) the instance **and** release the Elastic IP |
 
 ## Next steps (good interview talking points)

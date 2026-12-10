@@ -93,7 +93,7 @@ This project builds that pipeline end to end, against real Gmail and Jira data.
 | Observability | **LangSmith** + local JSONL logger | Cloud tracing for deep debugging, local log as an offline-safe backup |
 | Guardrails | `guardrails.py` | Input validation, prompt-injection defense on all tool output, tool-call / time / result-size limits, JQL validation |
 | Evaluation | `evals/` + `pytest` | Offline unit tests of the graph with fake LLMs; live eval suite for retrieval recall, citations and faithfulness |
-| Deployment | **Docker Compose** + Caddy on **AWS EC2**, **GitHub Actions** CI/CD | Test → build → push to GHCR → deploy on every push to `main` |
+| Deployment | **Streamlit Community Cloud** (free) · **Docker Compose** + Caddy on **AWS EC2** · **GitHub Actions** CI/CD | Free hosting that redeploys on every push; the same code runs in Docker on a VM (test → build → push to GHCR → deploy) |
 | Scheduling | Windows Task Scheduler (local) / cron (server) | Nightly memory consolidation (episodic → semantic) runs unattended |
 
 ---
@@ -169,9 +169,10 @@ agentic-rag-live/
 ├── build_historical_index.py   # Builds the Chroma historical index
 ├── observability.py            # Local structured run logging
 ├── run_consolidation.bat       # Windows Task Scheduler entry point
+├── make_streamlit_secrets.py   # Builds the Secrets text for Streamlit Community Cloud
 ├── Dockerfile / docker-compose.yml / Caddyfile   # Container + HTTPS setup
 ├── .github/workflows/ci-cd.yml # Tests → image → deploy
-├── DEPLOY.md                   # Step-by-step AWS deployment guide
+├── DEPLOY.md                   # Deployment guide: Streamlit Cloud (free) or AWS
 ├── .env.example                # Template for .env (secrets, not committed)
 └── secrets/                    # credentials.json + token.json for Docker (not committed)
 ```
@@ -225,8 +226,11 @@ mkdir secrets && cp credentials.json token.json secrets/
 docker compose up --build        # → http://localhost:8501
 ```
 
+### Deploy for free (Streamlit Community Cloud)
+No card needed: `uv run python make_streamlit_secrets.py`, then create the app on [share.streamlit.io](https://share.streamlit.io) from this repo (Python 3.13) and paste the generated secrets. Details in **[DEPLOY.md](DEPLOY.md#a-free-streamlit-community-cloud-no-card)**.
+
 ### Deploy to AWS
-See **[DEPLOY.md](DEPLOY.md)**: EC2 + Docker Compose + Caddy (HTTPS), with automatic deploys from GitHub Actions.
+See **[DEPLOY.md](DEPLOY.md#b-aws-ec2--docker-compose--github-actions)**: EC2 + Docker Compose + Caddy (HTTPS), with automatic deploys from GitHub Actions.
 
 ---
 

@@ -30,6 +30,12 @@ from llm import content_to_text
 def _redis() -> redis.Redis:
     # Lazy: importing this module must not require a running Redis
     # (keeps unit tests and the UI import path cheap).
+    if config.REDIS_URL.startswith("memory://"):
+        # In-process stand-in for hosts without a Redis server (Streamlit
+        # Community Cloud). Cached, so all calls share one store until restart.
+        import fakeredis
+
+        return fakeredis.FakeRedis(decode_responses=True)
     return redis.from_url(config.REDIS_URL, decode_responses=True)
 
 

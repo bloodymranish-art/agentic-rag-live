@@ -31,3 +31,6 @@ secrets/
 # Eval outputs
 evals/results/
 .pytest_cache/
+
+# Streamlit secrets (local testing)
+.streamlit/secrets.toml

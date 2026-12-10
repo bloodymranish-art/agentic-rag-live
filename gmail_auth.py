@@ -7,12 +7,14 @@ token.json) which later runs reuse and refresh automatically.
 
 On a server / in Docker there is no browser: set GMAIL_ALLOW_BROWSER_AUTH=false
 and copy the token.json you created locally into the container's secrets
-folder (see DEPLOY.md).
+folder (see DEPLOY.md). Where secrets are settings rather than files
+(Streamlit Community Cloud), put the token's JSON text in GMAIL_TOKEN_JSON.
 
 If login keeps "expiring" after about a week: your OAuth app is in Testing
 mode, where Google expires refresh tokens after 7 days. Just re-run this
 script (see DEPLOY.md, step 0, for why publishing isn't a quick fix).
 """
+import json
 import os
 
 from google.auth.exceptions import RefreshError
@@ -50,8 +52,17 @@ def get_gmail_credentials(allow_browser: bool | None = None) -> Credentials:
     if allow_browser is None:
         allow_browser = config.GMAIL_ALLOW_BROWSER_AUTH
 
+    from_setting = bool(config.GMAIL_TOKEN_JSON.strip())
     creds = None
-    if os.path.exists(config.GMAIL_TOKEN_PATH):
+    if from_setting:
+        try:
+            info = json.loads(config.GMAIL_TOKEN_JSON)
+        except json.JSONDecodeError as e:
+            raise GmailAuthError(
+                "GMAIL_TOKEN_JSON is not valid JSON: paste the whole contents of token.json."
+            ) from e
+        creds = Credentials.from_authorized_user_info(info, SCOPES)
+    elif os.path.exists(config.GMAIL_TOKEN_PATH):
         creds = Credentials.from_authorized_user_file(config.GMAIL_TOKEN_PATH, SCOPES)
 
     if creds and creds.valid:
@@ -60,12 +71,20 @@ def get_gmail_credentials(allow_browser: bool | None = None) -> Credentials:
     if creds and creds.expired and creds.refresh_token:
         try:
             creds.refresh(Request())
-            _save_token(creds)
+            if not from_setting:  # the setting stays the source of truth
+                _save_token(creds)
             return creds
         except RefreshError:
             # Refresh token expired or revoked ("invalid_grant") — a fresh
             # login is the only fix. Fall through instead of crashing.
             creds = None
+
+    if from_setting:
+        raise GmailAuthError(
+            "Gmail login needed: the token in GMAIL_TOKEN_JSON is expired or revoked. "
+            "Run `uv run python gmail_auth.py` on your own machine, then update the "
+            "GMAIL_TOKEN_JSON secret (see DEPLOY.md)."
+        )
 
     if not allow_browser:
         raise GmailAuthError(

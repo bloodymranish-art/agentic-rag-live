@@ -4,13 +4,31 @@ Run with: streamlit run app.py
 """
 import asyncio
 import hmac
+import os
+import threading
 
 import streamlit as st
 
-import config
-from agent import ask, build_agent
-from guardrails import GuardrailError
-from observability import read_recent_runs
+
+def _export_streamlit_secrets() -> None:
+    """Streamlit Community Cloud delivers settings as st.secrets (TOML).
+    Copy the top-level values into os.environ before `config` is imported,
+    so config.py and the Gmail/Jira MCP subprocesses see them like a .env."""
+    try:
+        secrets = st.secrets.to_dict()
+    except Exception:  # no secrets.toml (local run): .env is used instead
+        return
+    for key, value in secrets.items():
+        if isinstance(value, (str, int, float, bool)):
+            os.environ.setdefault(key, str(value))
+
+
+_export_streamlit_secrets()
+
+import config  # noqa: E402  (must come after the secrets export)
+from agent import ask, build_agent  # noqa: E402
+from guardrails import GuardrailError  # noqa: E402
+from observability import read_recent_runs  # noqa: E402
 
 st.set_page_config(page_title="Agentic RAG — Live Data", page_icon="📊")
 
@@ -41,6 +59,33 @@ def get_agent():
     return asyncio.run(build_agent())
 
 
+@st.cache_resource
+def history_index_status() -> dict:
+    """With BUILD_INDEX_ON_START (hosts without a persistent disk), build the
+    historical index once per app process, in a background thread, if it is
+    empty. The returned dict is updated by that thread for the sidebar."""
+    status = {"state": "off"}
+    if not config.BUILD_INDEX_ON_START:
+        return status
+
+    import build_historical_index
+
+    if build_historical_index.get_collection().count() > 0:
+        status["state"] = "ready"
+        return status
+
+    def worker():
+        try:
+            problems = build_historical_index.main()
+            status["state"] = "ready" if not problems else "incomplete: " + "; ".join(problems)
+        except Exception as e:  # the app keeps working without history
+            status["state"] = f"failed: {e}"
+
+    status["state"] = "building"
+    threading.Thread(target=worker, name="history-index", daemon=True).start()
+    return status
+
+
 def _show_details(msg: dict) -> None:
     for w in msg.get("warnings") or []:
         st.warning(w, icon="⚠️")
@@ -55,6 +100,7 @@ if "messages" not in st.session_state:
     st.session_state.messages = []  # each item: {"role", "content", "evidence"?, "warnings"?}
 
 agent = get_agent()
+index_status = history_index_status()
 
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
@@ -101,7 +147,17 @@ with st.sidebar:
         "and stores useful facts in memory."
     )
     st.markdown("**Sources connected:**")
-    st.markdown("- 📧 Gmail (live + historical index)\n- 🎫 Jira (live + historical index)\n- 🧠 Persistent memory (Redis)")
+    memory_kind = (
+        "in-app, resets on restart" if config.REDIS_URL.startswith("memory://") else "Redis"
+    )
+    st.markdown(
+        "- 📧 Gmail (live + historical index)\n- 🎫 Jira (live + historical index)\n"
+        f"- 🧠 Persistent memory ({memory_kind})"
+    )
+    if index_status["state"] == "building":
+        st.caption("⏳ Historical index is being built in the background (a few minutes).")
+    elif index_status["state"] not in ("ready", "off"):
+        st.caption(f"⚠️ Historical index {index_status['state']}")
     st.markdown("**Guardrails:** input validation · prompt-injection defense · tool-call & time limits")
 
     st.markdown("---")

@@ -119,19 +119,24 @@ def index_jira(collection):
     return len(ids)
 
 
-def main():
+def main() -> list[str]:
+    """Index Gmail, then Jira. A source that fails (e.g. an expired Gmail
+    token) is reported and skipped so the other still gets indexed.
+    Returns the problems, empty when everything worked."""
     collection = get_collection()
+    problems = []
 
-    print("Indexing Gmail...")
-    gmail_count = index_gmail(collection)
-    print(f"  Indexed {gmail_count} emails.")
-
-    print("Indexing Jira...")
-    jira_count = index_jira(collection)
-    print(f"  Indexed {jira_count} issues.")
+    for name, index, unit in (("Gmail", index_gmail, "emails"), ("Jira", index_jira, "issues")):
+        print(f"Indexing {name}...", flush=True)
+        try:
+            print(f"  Indexed {index(collection)} {unit}.", flush=True)
+        except Exception as e:
+            problems.append(f"{name}: {e}")
+            print(f"  Skipped {name}: {e}", flush=True)
 
     print(f"\nTotal documents in collection: {collection.count()}")
     print(f"Indexed at: {datetime.now().isoformat()}")
+    return problems
 
 
 if __name__ == "__main__":

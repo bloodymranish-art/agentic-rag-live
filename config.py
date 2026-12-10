@@ -34,16 +34,24 @@ LLM_TIMEOUT_SECONDS = _int("LLM_TIMEOUT_SECONDS", 60)
 LLM_MAX_RETRIES = _int("LLM_MAX_RETRIES", 2)
 
 # --- Storage ---
+# "memory://" = in-process store instead of a Redis server (used on Streamlit
+# Community Cloud, which has no Redis); memories then last until a restart.
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379")
 CHROMA_PATH = os.getenv("CHROMA_PATH", "./chroma_data")
 # New name on purpose: the old collection was embedded with a different model
 # (384-dim MiniLM) and can't be queried with Gemini (768-dim) vectors.
 CHROMA_COLLECTION = os.getenv("CHROMA_COLLECTION", "historical_data_gemini")
 RUN_LOG_PATH = os.getenv("RUN_LOG_PATH", "run_logs.jsonl")
+# Hosts without a persistent disk (Streamlit Community Cloud): rebuild the
+# historical index in the background when the app starts, if it's empty.
+BUILD_INDEX_ON_START = _bool("BUILD_INDEX_ON_START", False)
 
 # --- Gmail OAuth ---
 GMAIL_CREDENTIALS_PATH = os.getenv("GMAIL_CREDENTIALS_PATH", "credentials.json")
 GMAIL_TOKEN_PATH = os.getenv("GMAIL_TOKEN_PATH", "token.json")
+# The token's JSON text, for hosts where secrets are settings, not files
+# (Streamlit Community Cloud). Takes precedence over GMAIL_TOKEN_PATH.
+GMAIL_TOKEN_JSON = os.getenv("GMAIL_TOKEN_JSON", "")
 # Opening a browser for OAuth only works on your own machine. Set to false on
 # servers/containers so a missing token fails fast with a clear message.
 GMAIL_ALLOW_BROWSER_AUTH = _bool("GMAIL_ALLOW_BROWSER_AUTH", True)
